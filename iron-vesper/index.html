@@ -53705,10 +53705,10 @@ onChange: function (v) {
 campaign.setFullClear(v);
 refs.camps.refresh();
 selectCampaign(state.campaign, state.mission);
-ui.toast({ kind: 'info', title: 'Full clear mode ' + (v ? 'on' : 'off'), text: v ? 'Every mission in both campaigns is open. Stars and best times still count.' : 'Missions unlock in order again. Your results are kept.' });
+ui.toast({ kind: 'info', title: 'Full clear mode ' + (v ? 'on' : 'off'), text: v ? 'Every mission is open. In battle you have unlimited Helion, no unit cap and nothing is restricted.' : 'Missions unlock in order again and battles use normal funds. Your results are kept.' });
 }
 });
-refs.fullRow = ui.field({ label: 'Full clear mode', hint: 'Open every mission of both campaigns, in any order.', control: refs.full, className: 'iv-field--inline cp-full' });
+refs.fullRow = ui.field({ label: 'Full clear mode', hint: 'Open every mission in any order, with unlimited Helion and nothing restricted in battle.', control: refs.full, className: 'iv-field--inline cp-full' });
 refs.missions = ui.panel({ kicker: ' ', title: ' ', body: [refs.blurb, refs.list, refs.fullRow], className: 'cp-missions' });
 refs.dKicker = el('span.iv-panel__kicker');
 refs.dTitle = el('h2.cp-detail__title');
@@ -57118,7 +57118,18 @@ if (at[i] < last) old++;
 ev.length = n; at.length = n;
 if (old > ADVANCE_EVENTS) { ev.splice(0, old - ADVANCE_EVENTS); at.splice(0, old - ADVANCE_EVENTS); }
 }
+function sandboxOn() { try { return IV.store.get('fullClear', false) === true; } catch (err) { return false; } }
+function sandbox(m) {
+var p = m && m.human;
+if (!p || p.defeated || !sandboxOn()) return;
+if (p.credits < 999999) p.credits = 999999;
+if (p.popMax < 999) p.popMax = 999;
+if (p.allow) delete p.allow;
+if (p.deny) delete p.deny;
+if (p.tierCap !== undefined) delete p.tierCap;
+}
 function afterTick(m) {
+sandbox(m);
 var sim = m.sim, ev = sim.events, i, n, e;
 if (sim.tick % SAMPLE_TICKS === 0) sample(m);
 for (i = 0, n = ev.length; i < n; i++) {
@@ -57375,6 +57386,7 @@ m.fog = IV.gfx.fowView.attach(sim, local);
 m.overlay = IV.gfx.overlay.attach(sim, m.view, local);
 decor.setReveal(sim.units, local.team ? function (u) { return u.team === local.team || sim.isVisible(local.team, u); } : null);
 match = m;
+sandbox(m);
 stage(0.9, S.hud);
 await breathe(); if (gone()) return;
 attachInterface(m);
