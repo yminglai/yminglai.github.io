@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>铁暮 · 侦察</title>
+<style>
+html, body { margin: 0; height: 100%; background: #0b0f14; color: #dfe6f5; font: 13px/1.45 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; overflow: hidden; }
+#app { display: grid; grid-template-columns: 1fr 290px; height: 100%; }
+#view { display: block; width: 100%; height: 100%; background: #0a0d13; cursor: crosshair; }
+#side { padding: 14px 16px; background: #151b2c; border-left: 1px solid #2c3650; overflow-y: auto; }
+h1 { margin: 0 0 4px; font-size: 16px; letter-spacing: 0.08em; color: #ffb347; }
+h2 { margin: 16px 0 6px; font-size: 11px; letter-spacing: 0.14em; color: #8d99b3; font-weight: 600; }
+p { margin: 4px 0; color: #8d99b3; }
+button, select { font: inherit; color: #dfe6f5; background: #1c2438; border: 1px solid #3f4c6e; padding: 6px 8px; cursor: pointer; }
+button:hover { border-color: #ffb347; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+#ai { grid-column: 1 / 3; background: #2a2414; border-color: #ffb347; color: #ffb347; }
+#ai.on { background: #ffb347; color: #15100a; }
+#status { font-size: 14px; color: #dfe6f5; min-height: 40px; }
+#status.won { color: #6ee7a8; } #status.lost, #status.timeout { color: #ff5a4a; }
+.row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid #1f2740; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.row.dead { color: #5f6b87; text-decoration: line-through; } .row.sel { color: #4fe3ff; }
+.key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: middle; }
+kbd { padding: 0 4px; border: 1px solid #3f4c6e; border-radius: 3px; font: 11px ui-monospace, monospace; color: #dfe6f5; }
+</style>
+<div id="app">
+  <canvas id="view"></canvas>
+  <aside id="side">
+    <h1>铁暮 · 侦察</h1>
+    <p>敌方基地藏在迷雾里。先侦察，找到防线的薄弱处，再打掉指挥部。</p>
+    <h2>战况</h2>
+    <div id="status"></div>
+    <h2>控制</h2>
+    <div class="grid">
+      <button id="run">开始</button><button id="one">单步</button>
+      <button id="restart">重开</button><select id="pick" aria-label="地图"></select>
+      <button id="ai">交给 AI 指挥</button>
+    </div>
+    <p><label>速度：每秒 <span id="speed-n">8</span> 刻 <input id="speed" type="range" min="2" max="60" value="8"></label></p>
+    <h2>部队</h2>
+    <div id="units"></div>
+    <h2>图例</h2>
+    <p><span class="key" style="background:#4fe3ff"></span>侦察兵（快，视野大，能发现地雷）</p>
+    <p><span class="key" style="background:#6ee7a8"></span>坦克（射程 3）</p>
+    <p><span class="key" style="background:#c9a2ff"></span>迫击炮（射程 6，停稳两刻才能开火）</p>
+    <p><span class="key" style="background:#ff5a4a"></span>炮塔（射程 5）　<span class="key" style="background:#ff9a3c"></span>远程炮（射程 6）</p>
+    <p><span class="key" style="background:#ffd24a"></span>地雷　<span class="key" style="background:#ffffff"></span>指挥部</p>
+    <h2>操作</h2>
+    <p>左键点选或拖框选择单位；右键点地面让它们走过去，右键点敌人集火。</p>
+    <p><kbd>空格</kbd> 开始/暂停 · <kbd>.</kbd> 单步 · <kbd>R</kbd> 重开 · <kbd>A</kbd> 全选 · <kbd>S</kbd> 停下</p>
+    <p>暗色区域是当前看不见的地方；看到过的敌人会留下标记，但它是否还在要再看一眼才知道。</p>
+  </aside>
+</div>
+<script src="sim.js"></script>
+<script src="agent.js"></script>
+<script src="samples.js"></script>
+<script>
+(function () {
+'use strict';
+var SIM = window.ReconSim, canvas = document.getElementById('view'), g = canvas.getContext('2d');
+var scenario = window.RECON_SAMPLES[0].scenario, game, memory, seen, selected = {}, goals = {}, focus = {}, running = false, speed = 8, acc = 0, ai = null, box = null, press = null;
+var $ = function (id) { return document.getElementById(id); };
+var COLORS = { scout: '#4fe3ff', tank: '#6ee7a8', mortar: '#c9a2ff', gun: '#ff5a4a', cannon: '#ff9a3c', mine: '#ffd24a', hq: '#ffffff' };
+function d2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+function load(sc) {
+  scenario = sc; game = SIM.create(sc); memory = {}; seen = {}; selected = {}; goals = {}; focus = {}; running = false; acc = 0;
+  if (ai) ai = window.ReconAgent.createAgent(SIM.publicView(scenario));
+  note(); paint();
+}
+function note() {
+  var o = SIM.observe(game), i, u, x, y;
+  for (i = 0; i < o.units.length; i++) { u = o.units[i]; if (!u.alive) continue; var s = SIM.UNIT[u.type].sight; for (y = u.y - s; y <= u.y + s; y++) for (x = u.x - s; x <= u.x + s; x++) if (d2(x, y, u.x, u.y) <= s * s) seen[x + ',' + y] = game.tick; }
+  for (var id in memory) { var m = memory[id]; if (m.type !== 'mine' && seen[m.x + ',' + m.y] === game.tick) delete memory[id]; }
+  for (i = 0; i < o.enemies.length; i++) memory[o.enemies[i].id] = o.enemies[i];
+  for (i = 0; i < o.hits.length; i++) if (o.hits[i].type === 'mine') for (var k in memory) if (memory[k].x === o.hits[i].x && memory[k].y === o.hits[i].y) delete memory[k];
+  return o;
+}
+function humanOrders() {
+  // walk each unit one step toward its destination, around rocks, known structures and known mines
+  var orders = [], W = game.width, H = game.height, i, u;
+  function blocked(x, y) { if (x < 0 || y < 0 || x >= W || y >= H || game.rocks[y].charAt(x) === '#') return true; for (var id in memory) if (memory[id].x === x && memory[id].y === y) return true; return false; }
+  for (i = 0; i < game.units.length; i++) {
+    u = game.units[i];
+    if (!u.alive) continue;
+    var o = { id: u.id }, dest = goals[u.id];
+    if (focus[u.id]) o.target = focus[u.id];
+    if (dest && (dest[0] !== u.x || dest[1] !== u.y)) {
+      var dist = {}, q = [[dest[0], dest[1]]], n; dist[dest[0] + ',' + dest[1]] = 0;
+      for (n = 0; n < q.length && dist[u.x + ',' + u.y] === undefined; n++) { var c = q[n]; [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(function (d) { var nx = c[0] + d[0], ny = c[1] + d[1], k = nx + ',' + ny; if (dist[k] !== undefined || (blocked(nx, ny) && !(nx === u.x && ny === u.y))) return; dist[k] = dist[c[0] + ',' + c[1]] + 1; q.push([nx, ny]); }); }
+      var best = null, bv = dist[u.x + ',' + u.y];
+      if (bv !== undefined) [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]].forEach(function (d) { var v = dist[(u.x + d[1]) + ',' + (u.y + d[2])]; if (v !== undefined && v < bv) { bv = v; best = d[0]; } });
+      if (best) o.move = best;
+    }
+    orders.push(o);
+  }
+  return orders;
+}
+function advance(orders) {
+  if (game.status !== 'playing') { running = false; return; }
+  SIM.step(game, orders || (ai ? ai(SIM.observe(game)) : humanOrders()));
+  note();
+  if (game.status !== 'playing') running = false;
+}
+function cell() { var r = canvas.getBoundingClientRect(); return Math.max(4, Math.floor(Math.min(r.width / game.width, r.height / game.height))); }
+function origin() { var r = canvas.getBoundingClientRect(), c = cell(); return [Math.floor((r.width - c * game.width) / 2), Math.floor((r.height - c * game.height) / 2)]; }
+function paint() {
+  var r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(r.width * dpr) || canvas.height !== Math.round(r.height * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#0a0d13'; g.fillRect(0, 0, r.width, r.height);
+  var c = cell(), o = origin(), x, y, i, u, id;
+  for (y = 0; y < game.height; y++) for (x = 0; x < game.width; x++) {
+    var now = seen[x + ',' + y] === game.tick, ever = seen[x + ',' + y] !== undefined;
+    g.fillStyle = game.rocks[y].charAt(x) === '#' ? (now ? '#55607a' : '#343c50') : (now ? '#1f3a35' : (ever ? '#162622' : '#10161c'));
+    g.fillRect(o[0] + x * c, o[1] + y * c, c - 1, c - 1);
+  }
+  if (game.base) { g.strokeStyle = 'rgba(255,179,71,0.5)'; g.setLineDash([6, 5]); g.strokeRect(o[0] + game.base.x0 * c, o[1] + game.base.y0 * c, (game.base.x1 - game.base.x0 + 1) * c, (game.base.y1 - game.base.y0 + 1) * c); g.setLineDash([]); }
+  for (id in memory) {
+    var e = memory[id], live = seen[e.x + ',' + e.y] === game.tick || e.type === 'mine', range = SIM.ENEMY[e.type].range;
+    if (range) { g.beginPath(); g.arc(o[0] + (e.x + 0.5) * c, o[1] + (e.y + 0.5) * c, range * c, 0, Math.PI * 2); g.fillStyle = 'rgba(255,90,74,0.07)'; g.fill(); g.strokeStyle = 'rgba(255,90,74,0.3)'; g.lineWidth = 1; g.stroke(); }
+    g.globalAlpha = live ? 1 : 0.55; g.fillStyle = COLORS[e.type];
+    if (e.type === 'mine') { g.beginPath(); g.arc(o[0] + (e.x + 0.5) * c, o[1] + (e.y + 0.5) * c, c * 0.25, 0, Math.PI * 2); g.fill(); }
+    else g.fillRect(o[0] + e.x * c + 2, o[1] + e.y * c + 2, c - 5, c - 5);
+    g.globalAlpha = 1;
+    if (e.type !== 'mine' && live) { g.fillStyle = '#0a0d13'; g.fillRect(o[0] + e.x * c + 2, o[1] + e.y * c - 3, c - 5, 3); g.fillStyle = COLORS[e.type]; g.fillRect(o[0] + e.x * c + 2, o[1] + e.y * c - 3, (c - 5) * e.hp / SIM.ENEMY[e.type].hp, 3); }
+  }
+  for (i = 0; i < game.units.length; i++) {
+    u = game.units[i];
+    if (!u.alive) continue;
+    var cx = o[0] + (u.x + 0.5) * c, cy = o[1] + (u.y + 0.5) * c;
+    g.beginPath(); g.arc(cx, cy, c * 0.38, 0, Math.PI * 2); g.fillStyle = COLORS[u.type]; g.fill();
+    if (selected[u.id]) { g.beginPath(); g.arc(cx, cy, c * 0.55, 0, Math.PI * 2); g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.stroke(); }
+    g.fillStyle = '#0a0d13'; g.fillRect(cx - c * 0.4, cy - c * 0.62, c * 0.8, 3); g.fillStyle = '#6ee7a8'; g.fillRect(cx - c * 0.4, cy - c * 0.62, c * 0.8 * u.hp / SIM.UNIT[u.type].hp, 3);
+    if (goals[u.id] && !ai) { g.strokeStyle = 'rgba(79,227,255,0.35)'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(cx, cy); g.lineTo(o[0] + (goals[u.id][0] + 0.5) * c, o[1] + (goals[u.id][1] + 0.5) * c); g.stroke(); g.setLineDash([]); }
+  }
+  for (i = 0; i < game.hits.length; i++) { var h = game.hits[i], t = game.units[h.unit - 1]; if (!t) continue; g.strokeStyle = h.type === 'mine' ? '#ffd24a' : '#ff5a4a'; g.lineWidth = 2; g.beginPath(); g.moveTo(o[0] + (h.x + 0.5) * c, o[1] + (h.y + 0.5) * c); g.lineTo(o[0] + (t.x + 0.5) * c, o[1] + (t.y + 0.5) * c); g.stroke(); }
+  if (box) { g.strokeStyle = '#6ee7a8'; g.lineWidth = 1; g.strokeRect(Math.min(box[0], box[2]) + 0.5, Math.min(box[1], box[3]) + 0.5, Math.abs(box[2] - box[0]), Math.abs(box[3] - box[1])); }
+  var st = $('status'), sc = SIM.score(game);
+  st.className = game.status;
+  st.textContent = game.status === 'playing' ? '第 ' + game.tick + ' / ' + game.limit + ' 刻' + (ai ? ' · AI 指挥中' : '') : (game.status === 'won' ? '指挥部已摧毁，用了 ' + game.tick + ' 刻，得分 ' + sc + '。按 R 重开。' : (game.status === 'lost' ? '部队全灭，得分 ' + sc + '。按 R 重开。' : '时间到，得分 ' + sc + '。按 R 重开。'));
+  $('run').textContent = running ? '暂停' : '开始';
+  $('ai').className = ai ? 'on' : ''; $('ai').textContent = ai ? 'AI 指挥中（点击收回）' : '交给 AI 指挥';
+  $('units').innerHTML = game.units.map(function (u) { return '<div class="row' + (u.alive ? '' : ' dead') + (selected[u.id] ? ' sel' : '') + '"><span>#' + u.id + ' ' + ({ scout: '侦察兵', tank: '坦克', mortar: '迫击炮' })[u.type] + '</span><span>' + u.hp + ' / ' + SIM.UNIT[u.type].hp + '</span></div>'; }).join('');
+}
+function at(ev) { var r = canvas.getBoundingClientRect(), c = cell(), o = origin(); return { px: ev.clientX - r.left, py: ev.clientY - r.top, x: Math.floor((ev.clientX - r.left - o[0]) / c), y: Math.floor((ev.clientY - r.top - o[1]) / c) }; }
+canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+canvas.addEventListener('pointerdown', function (e) {
+  var p = at(e);
+  if (e.button === 2) {
+    var tgt = null; for (var id in memory) if (memory[id].x === p.x && memory[id].y === p.y && memory[id].type !== 'mine') tgt = +id;
+    game.units.forEach(function (u) { if (!selected[u.id] || !u.alive) return; if (tgt) focus[u.id] = tgt; else { goals[u.id] = [p.x, p.y]; } });
+    paint(); return;
+  }
+  if (e.button === 0) press = p;
+});
+canvas.addEventListener('pointermove', function (e) { if (!press) return; var p = at(e); if (Math.abs(p.px - press.px) + Math.abs(p.py - press.py) > 5) { box = [press.px, press.py, p.px, p.py]; paint(); } });
+canvas.addEventListener('pointerup', function (e) {
+  if (e.button !== 0 || !press) return;
+  var p = at(e), c = cell(), o = origin();
+  selected = {};
+  game.units.forEach(function (u) { if (!u.alive) return; var ux = o[0] + (u.x + 0.5) * c, uy = o[1] + (u.y + 0.5) * c; if (box ? (ux >= Math.min(box[0], box[2]) && ux <= Math.max(box[0], box[2]) && uy >= Math.min(box[1], box[3]) && uy <= Math.max(box[1], box[3])) : (u.x === p.x && u.y === p.y)) selected[u.id] = true; });
+  press = null; box = null; paint();
+});
+$('run').addEventListener('click', function () { if (game.status === 'playing') running = !running; paint(); });
+$('one').addEventListener('click', function () { running = false; advance(); paint(); });
+$('restart').addEventListener('click', function () { load(scenario); });
+$('ai').addEventListener('click', function () { ai = ai ? null : window.ReconAgent.createAgent(SIM.publicView(scenario)); if (ai) { load(scenario); running = true; } paint(); });
+$('speed').addEventListener('input', function () { speed = +$('speed').value; $('speed-n').textContent = speed; });
+window.RECON_SAMPLES.forEach(function (s, i) { var o = document.createElement('option'); o.value = i; o.textContent = '样例地图 ' + s.id; $('pick').appendChild(o); });
+$('pick').addEventListener('change', function () { load(window.RECON_SAMPLES[+$('pick').value].scenario); });
+window.addEventListener('keydown', function (e) {
+  if (e.target !== document.body) return;
+  var k = e.key.toLowerCase();
+  if (k === ' ') $('run').click(); else if (k === '.') $('one').click(); else if (k === 'r') $('restart').click();
+  else if (k === 'a') { selected = {}; game.units.forEach(function (u) { if (u.alive) selected[u.id] = true; }); paint(); }
+  else if (k === 's') { game.units.forEach(function (u) { if (selected[u.id]) { delete goals[u.id]; delete focus[u.id]; } }); paint(); }
+  else return;
+  e.preventDefault();
+});
+window.addEventListener('resize', paint);
+var last = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  var dt = last ? Math.min(0.25, (ms - last) / 1000) : 0; last = ms;
+  if (!running) { acc = 0; return; }
+  acc += dt * speed; var n = 0;
+  while (acc >= 1 && running && n < 60) { acc -= 1; advance(); n++; }
+  if (n) paint();
+}
+var testAgent = null;
+window.__GAME_TEST__ = {
+  loadScenario: function (sc) { ai = null; load(JSON.parse(JSON.stringify(sc))); return SIM.observe(game); },
+  getObservation: function () { return SIM.observe(game); },
+  step: function (orders) { running = false; advance(orders || []); paint(); return SIM.observe(game); },
+  getScore: function () { return SIM.score(game); },
+  agentReset: function (pub) { testAgent = window.ReconAgent.createAgent(JSON.parse(JSON.stringify(pub))); return true; },
+  agentAct: function (obs) { return testAgent ? testAgent(obs) : []; }
+};
+load(scenario);
+requestAnimationFrame(frame);
+})();
+</script>
+</html>
