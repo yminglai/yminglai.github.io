@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>铁暮 · 开局</title>
+<style>
+:root { --bg: #0b0f14; --panel: #151b2c; --line: #2c3650; --text: #dfe6f5; --dim: #8d99b3; --amber: #ffb347; --cyan: #4fe3ff; --ok: #6ee7a8; --bad: #ff5a4a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+#app { display: grid; grid-template-columns: 300px 1fr 300px; grid-template-rows: auto 1fr; gap: 12px; height: 100%; padding: 12px; }
+header { grid-column: 1 / 4; display: flex; align-items: center; gap: 18px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); }
+header h1 { margin: 0; font-size: 16px; letter-spacing: 0.08em; color: var(--amber); }
+.stat { display: flex; flex-direction: column; min-width: 86px; }
+.stat span { font-size: 10px; letter-spacing: 0.14em; color: var(--dim); }
+.stat b { font: 600 17px ui-monospace, Menlo, monospace; }
+.stat.low b { color: var(--bad); }
+section { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px; overflow-y: auto; min-height: 0; }
+h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: 0.14em; color: var(--dim); font-weight: 600; }
+h2:not(:first-child) { margin-top: 16px; }
+button { font: inherit; color: var(--text); background: #1c2438; border: 1px solid #3f4c6e; padding: 6px 8px; cursor: pointer; text-align: left; }
+button:hover { border-color: var(--amber); }
+button small { float: right; color: var(--dim); font-family: ui-monospace, monospace; }
+.cmds { display: grid; gap: 5px; }
+.ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.ctl button { text-align: center; }
+#auto { grid-column: 1 / 3; background: #2a2414; border-color: var(--amber); color: var(--amber); }
+#message { margin-top: 10px; min-height: 36px; padding: 6px 8px; border-left: 2px solid var(--cyan); background: #101624; color: var(--dim); }
+#message.bad { border-color: var(--bad); color: #ffd9d4; }
+#message.good { border-color: var(--ok); color: var(--ok); }
+.row { display: grid; grid-template-columns: 26px 78px 1fr; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid #1f2740; }
+.row .id { color: var(--dim); font-family: ui-monospace, monospace; }
+.bar { position: relative; height: 14px; background: #0e1320; border: 1px solid #263150; }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--amber); }
+.bar.unit i { background: var(--cyan); }
+.q { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.chip { padding: 0 6px; border: 1px solid #3f4c6e; font-size: 11px; color: var(--dim); }
+.chip.on { color: var(--text); border-color: var(--cyan); }
+.hv { display: inline-block; min-width: 62px; margin: 0 4px 4px 0; padding: 2px 6px; border: 1px solid #263150; font: 11px ui-monospace, monospace; }
+.hv.docked { border-color: var(--ok); color: var(--ok); }
+.hv.waiting { border-color: var(--amber); color: var(--amber); }
+.goal { display: grid; grid-template-columns: 1fr auto; padding: 3px 0; border-bottom: 1px solid #1f2740; }
+.goal.met b { color: var(--ok); }
+#log { font: 11px/1.5 ui-monospace, monospace; color: var(--dim); white-space: pre-wrap; }
+label { display: block; margin-top: 8px; color: var(--dim); }
+input[type=range] { width: 100%; }
+#banner { display: none; margin-bottom: 10px; padding: 10px; border: 1px solid var(--ok); color: var(--ok); font-size: 15px; }
+#banner.show { display: block; }
+</style>
+<div id="app">
+  <header>
+    <h1>铁暮 · 开局</h1>
+    <div class="stat"><span>刻</span><b id="s-tick">0</b></div>
+    <div class="stat"><span>资金</span><b id="s-helion">0</b></div>
+    <div class="stat"><span>矿区储量</span><b id="s-field">∞</b></div>
+    <div class="stat" id="s-power-box"><span>耗电 / 供电</span><b id="s-power">0 / 0</b></div>
+    <div class="stat"><span>状态</span><b id="s-status">暂停</b></div>
+  </header>
+  <section>
+    <h2>目标编成</h2>
+    <div id="banner"></div>
+    <div id="goals"></div>
+    <h2>控制</h2>
+    <div class="ctl">
+      <button id="run">开始</button><button id="one">单步</button>
+      <button id="restart">重开</button><button id="default">默认开局</button>
+      <button id="auto">自动指挥并演示</button>
+    </div>
+    <label>速度：每秒 <span id="speed-n">10</span> 刻<input id="speed" type="range" min="2" max="120" value="10"></label>
+    <div id="message">选择右侧的命令，或让自动指挥演示。</div>
+    <h2>采集车</h2>
+    <div id="harvesters"></div>
+  </section>
+  <section>
+    <h2>建筑与生产队列</h2>
+    <div id="structures"></div>
+    <h2>命令记录</h2>
+    <div id="log"></div>
+  </section>
+  <section>
+    <h2>建造</h2>
+    <div class="cmds" id="build-buttons"></div>
+    <h2>训练</h2>
+    <div class="cmds" id="train-buttons"></div>
+  </section>
+</div>
+<script>
+(function () {
+'use strict';
+var STRUCT = {
+  hq: { cost: 0, time: 0, supply: 6, demand: 0, requires: [], name: '指挥部' },
+  plant: { cost: 300, time: 20, supply: 12, demand: 0, requires: [], name: '发电厂' },
+  refinery: { cost: 700, time: 36, supply: 0, demand: 4, requires: ['plant'], name: '炼油厂' },
+  barracks: { cost: 400, time: 24, supply: 0, demand: 3, requires: ['plant'], name: '兵营' },
+  factory: { cost: 900, time: 48, supply: 0, demand: 6, requires: ['refinery', 'barracks'], name: '工厂' },
+  lab: { cost: 1000, time: 60, supply: 0, demand: 8, requires: ['factory'], name: '实验室' }
+};
+var UNIT = {
+  harvester: { cost: 400, time: 20, at: 'refinery', requires: [], name: '采集车' },
+  rifleman: { cost: 120, time: 10, at: 'barracks', requires: [], name: '步兵' },
+  tank: { cost: 600, time: 30, at: 'factory', requires: [], name: '坦克' },
+  heavy: { cost: 1100, time: 50, at: 'factory', requires: ['lab'], name: '重坦' }
+};
+var UNITS = ['harvester', 'rifleman', 'tank', 'heavy'];
+var TRIP = 16, DOCK = 4, LOAD = 100, QUEUE_MAX = 5, LIMIT = 6000;
+var REASON = { unknown: '未知的命令', busy: '已有建筑在施工', requires: '缺少前置建筑', funds: '资金不足', queue: '生产队列已满', over: '目标已达成' };
+
+/* ---------- rules ---------- */
+function spawn(s, refinery, fresh) {
+  s.harvesters.push({ id: s.nextHarvester++, home: refinery.id, state: 'out', timer: TRIP, fresh: fresh });
+  s.units.harvester += 1;
+}
+function finish(s) {
+  if (s.status !== 'playing') return;
+  var any = false;
+  for (var i = 0; i < UNITS.length; i++) { if (s.units[UNITS[i]] < s.target[UNITS[i]]) return; if (s.target[UNITS[i]] > 0) any = true; }
+  if (any) { s.status = 'done'; s.doneTick = s.tick; }
+}
+function create(sc) {
+  sc = sc || {};
+  var s = { tick: 0, helion: sc.helion === undefined || sc.helion === null ? 1500 : sc.helion, field: sc.field === undefined ? null : sc.field,
+    status: 'playing', doneTick: null, structures: [], harvesters: [], units: { harvester: 0, rifleman: 0, tank: 0, heavy: 0 },
+    target: { harvester: 0, rifleman: 0, tank: 0, heavy: 0 }, nextStructure: 1, nextHarvester: 1 };
+  for (var k in sc.target || {}) if (k in s.target) s.target[k] = sc.target[k] | 0;
+  var list = ['hq'].concat(sc.structures || []);
+  for (var i = 0; i < list.length; i++) {
+    var st = { id: s.nextStructure++, type: list[i], built: true, progress: STRUCT[list[i]].time, queue: [], docked: null, dockTimer: 0, waiting: [] };
+    s.structures.push(st);
+    if (st.type === 'refinery') spawn(s, st, false);
+  }
+  finish(s);
+  return s;
+}
+function hasBuilt(s, type) { for (var i = 0; i < s.structures.length; i++) if (s.structures[i].built && s.structures[i].type === type) return true; return false; }
+function allBuilt(s, list) { for (var i = 0; i < list.length; i++) if (!hasBuilt(s, list[i])) return false; return true; }
+function power(s) {
+  var supply = 0, demand = 0;
+  for (var i = 0; i < s.structures.length; i++) { var st = s.structures[i]; if (st.built) { supply += STRUCT[st.type].supply; demand += STRUCT[st.type].demand; } }
+  return { supply: supply, demand: demand, low: demand > supply };
+}
+function building(s) { for (var i = 0; i < s.structures.length; i++) if (!s.structures[i].built) return s.structures[i]; return null; }
+function producerFor(s, type) {
+  var best = null;
+  for (var i = 0; i < s.structures.length; i++) { var st = s.structures[i]; if (st.built && st.type === type && (!best || st.queue.length < best.queue.length)) best = st; }
+  return best;
+}
+function command(s, c) {
+  if (s.status !== 'playing') return 'over';
+  if (!c || (c.type !== 'build' && c.type !== 'train')) return 'unknown';
+  if (c.type === 'build') {
+    var d = Object.prototype.hasOwnProperty.call(STRUCT, c.what) ? STRUCT[c.what] : null;
+    if (!d || c.what === 'hq') return 'unknown';
+    if (building(s)) return 'busy';
+    if (!allBuilt(s, d.requires)) return 'requires';
+    if (s.helion < d.cost) return 'funds';
+    s.helion -= d.cost;
+    s.structures.push({ id: s.nextStructure++, type: c.what, built: false, progress: 0, queue: [], docked: null, dockTimer: 0, waiting: [] });
+    return null;
+  }
+  var u = Object.prototype.hasOwnProperty.call(UNIT, c.what) ? UNIT[c.what] : null;
+  if (!u) return 'unknown';
+  if (!allBuilt(s, u.requires)) return 'requires';
+  var at = producerFor(s, u.at);
+  if (!at) return 'requires';
+  if (at.queue.length >= QUEUE_MAX) return 'queue';
+  if (s.helion < u.cost) return 'funds';
+  s.helion -= u.cost;
+  at.queue.push({ type: c.what, progress: 0 });
+  return null;
+}
+function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+function step(s) {
+  if (s.status !== 'playing') return;
+  s.tick += 1;
+  var works = !power(s).low || s.tick % 2 === 0, i, st;
+  if (works) {
+    var site = building(s);
+    if (site) { site.progress += 1; if (site.progress >= STRUCT[site.type].time) { site.built = true; if (site.type === 'refinery') spawn(s, site, true); } }
+    for (i = 0; i < s.structures.length; i++) {
+      st = s.structures[i];
+      if (!st.built || !st.queue.length) continue;
+      var item = st.queue[0];
+      item.progress += 1;
+      if (item.progress >= UNIT[item.type].time) { st.queue.shift(); if (item.type === 'harvester') spawn(s, st, true); else s.units[item.type] += 1; }
+    }
+  }
+  for (i = 0; i < s.harvesters.length; i++) {
+    var h = s.harvesters[i];
+    if (h.fresh) { h.fresh = false; continue; }
+    if (h.state !== 'out') continue;
+    h.timer -= 1;
+    if (h.timer === 0) { h.state = 'waiting'; byId(s.structures, h.home).waiting.push(h.id); }
+  }
+  for (i = 0; i < s.structures.length; i++) {
+    st = s.structures[i];
+    if (!st.built || st.type !== 'refinery') continue;
+    if (st.docked !== null) {
+      st.dockTimer -= 1;
+      if (st.dockTimer === 0) {
+        var got = s.field === null ? LOAD : Math.min(LOAD, s.field);
+        if (s.field !== null) s.field -= got;
+        s.helion += got;
+        var back = byId(s.harvesters, st.docked);
+        back.state = 'out'; back.timer = TRIP; st.docked = null;
+      }
+    }
+    if (st.docked === null && st.waiting.length) { st.docked = st.waiting.shift(); st.dockTimer = DOCK; byId(s.harvesters, st.docked).state = 'docked'; }
+  }
+  finish(s);
+}
+function view(s) {
+  var p = power(s);
+  return {
+    tick: s.tick, helion: s.helion, field: s.field, status: s.status, doneTick: s.doneTick, supply: p.supply, demand: p.demand, lowPower: p.low,
+    units: { harvester: s.units.harvester, rifleman: s.units.rifleman, tank: s.units.tank, heavy: s.units.heavy },
+    target: { harvester: s.target.harvester, rifleman: s.target.rifleman, tank: s.target.tank, heavy: s.target.heavy },
+    structures: s.structures.map(function (st) { return { id: st.id, type: st.type, built: st.built, progress: st.progress, queue: st.queue.map(function (q) { return { type: q.type, progress: q.progress }; }) }; }),
+    harvesters: s.harvesters.map(function (h) { return { id: h.id, home: h.home, state: h.state, timer: h.state === 'out' ? h.timer : (h.state === 'docked' ? byId(s.structures, h.home).dockTimer : 0) }; })
+  };
+}
+
+/* ---------- auto commander: annealing over action sequences issued as soon as possible ---------- */
+var ACTIONS = ['plant', 'refinery', 'barracks', 'factory', 'lab', 'harvester', 'rifleman', 'tank', 'heavy'];
+function runSeq(sc, seq, want) {
+  var s = create(sc), cmds = want ? [] : null, used = 0;
+  for (var i = 0; i < seq.length && s.status === 'playing'; i++) {
+    var a = seq[i], isBuild = Object.prototype.hasOwnProperty.call(STRUCT, a);
+    for (;;) {
+      if (s.status !== 'playing' || s.tick >= LIMIT) break;
+      var can;
+      if (isBuild) can = !building(s) && allBuilt(s, STRUCT[a].requires) && s.helion >= STRUCT[a].cost;
+      else { var at = producerFor(s, UNIT[a].at); can = !!at && at.queue.length === 0 && s.helion >= UNIT[a].cost && allBuilt(s, UNIT[a].requires); }
+      if (can) { var c = { tick: s.tick, type: isBuild ? 'build' : 'train', what: a }; if (command(s, c) === null) { if (cmds) cmds.push(c); used = i + 1; break; } }
+      step(s);
+    }
+    if (s.tick >= LIMIT) break;
+  }
+  while (s.status === 'playing' && s.tick < LIMIT) step(s);
+  if (s.status === 'done') return { tick: s.doneTick, commands: cmds, used: used };
+  var short = 0; for (var k = 0; k < UNITS.length; k++) short += Math.max(0, s.target[UNITS[k]] - s.units[UNITS[k]]);
+  return { tick: LIMIT + 100 * short, commands: cmds, used: used };
+}
+function firstSeq(sc) {
+  var t = { harvester: 0, rifleman: 0, tank: 0, heavy: 0 }, k;
+  for (k in sc.target || {}) if (k in t) t[k] = sc.target[k] | 0;
+  var have = {}, order = [], start = ['hq'].concat(sc.structures || []);
+  start.forEach(function (x) { have[x] = true; });
+  function want(type) { if (have[type]) return; STRUCT[type].requires.forEach(want); have[type] = true; order.push(type); }
+  want('refinery'); if (t.rifleman) want('barracks'); if (t.tank || t.heavy) want('factory'); if (t.heavy) want('lab');
+  var supply = 0, demand = 0, seq = [];
+  start.forEach(function (x) { supply += STRUCT[x].supply; demand += STRUCT[x].demand; });
+  order.forEach(function (x) { while (x !== 'plant' && demand + STRUCT[x].demand > supply) { seq.push('plant'); supply += 12; } seq.push(x); supply += STRUCT[x].supply; demand += STRUCT[x].demand; });
+  var free = start.concat(seq).filter(function (x) { return x === 'refinery'; }).length;
+  for (var i = free; i < t.harvester; i++) seq.push('harvester');
+  ['rifleman', 'tank', 'heavy'].forEach(function (u) { for (var i = 0; i < t[u]; i++) seq.push(u); });
+  return seq;
+}
+function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function mutate(seq, rnd) {
+  var next = seq.slice(), r = rnd(), i, j;
+  if (r < 0.28 && next.length) { i = Math.floor(rnd() * next.length); j = Math.max(0, Math.min(next.length - 1, i + Math.floor(rnd() * 13) - 6)); var x = next.splice(i, 1)[0]; next.splice(j, 0, x); }
+  else if (r < 0.52) next.splice(Math.floor(rnd() * (next.length + 1)), 0, ACTIONS[Math.floor(rnd() * ACTIONS.length)]);
+  else if (r < 0.72 && next.length) next.splice(Math.floor(rnd() * next.length), 1);
+  else if (r < 0.86 && next.length > 1) { i = Math.floor(rnd() * (next.length - 1)); var y = next[i]; next[i] = next[i + 1]; next[i + 1] = y; }
+  else if (r < 0.93 && next.length) next[Math.floor(rnd() * next.length)] = ACTIONS[Math.floor(rnd() * ACTIONS.length)];
+  else next.splice(Math.floor(rnd() * (next.length + 1)), 0, ACTIONS[Math.floor(rnd() * ACTIONS.length)], ACTIONS[Math.floor(rnd() * ACTIONS.length)]);
+  return next;
+}
+function plan(sc, budgetMs) {
+  var ms = budgetMs || 7000, t0 = Date.now(), rnd = rng(20261127);
+  var best = firstSeq(sc), bestT = runSeq(sc, best).tick, rounds = 3;
+  for (var round = 0; round < rounds; round++) {
+    var r0 = Date.now(), span = (t0 + ms * (round + 1) / rounds) - r0, cur = best.slice(), curT = bestT, T0 = round === 0 ? 40 : 12;
+    while (Date.now() - r0 < span) {
+      var temp = T0 * Math.pow(1 - (Date.now() - r0) / span, 2) + 0.3;
+      for (var k = 0; k < 20; k++) {
+        var next = mutate(cur, rnd), res = runSeq(sc, next);
+        if (res.used < next.length) next = next.slice(0, res.used);
+        if (res.tick <= curT || rnd() < Math.exp((curT - res.tick) / temp)) { cur = next; curT = res.tick; if (res.tick < bestT) { best = next.slice(); bestT = res.tick; } }
+      }
+    }
+  }
+  return runSeq(sc, best, true).commands || [];
+}
+
+/* ---------- game shell ---------- */
+var DEFAULT = { helion: 1500, target: { tank: 6 } };
+var scenario = DEFAULT, game = create(scenario), running = false, speed = 10, acc = 0, script = null, log = [];
+var $ = function (id) { return document.getElementById(id); };
+function say(text, kind) { var m = $('message'); m.textContent = text; m.className = kind || ''; }
+function issue(c, quiet) {
+  var why = command(game, c), kind = c && c.type === 'build' ? '建造 ' : (c && c.type === 'train' ? '训练 ' : '命令 ');
+  var def = c && typeof c.what === 'string' && (Object.prototype.hasOwnProperty.call(STRUCT, c.what) ? STRUCT[c.what] : (Object.prototype.hasOwnProperty.call(UNIT, c.what) ? UNIT[c.what] : null));
+  var label = kind + (def ? def.name : String(c && c.what));
+  if (why) { if (!quiet) say(label + ' 被拒绝：' + (REASON[why] || why), 'bad'); }
+  else { log.unshift('第 ' + game.tick + ' 刻  ' + label); if (log.length > 60) log.pop(); if (!quiet) say('第 ' + game.tick + ' 刻：' + label, 'good'); }
+  paint();
+  return why;
+}
+function advance() {
+  if (script) { while (script.length && script[0].tick <= game.tick && game.status === 'playing') issue(script.shift(), true); }
+  step(game);
+  if (game.status === 'done') { running = false; script = null; }
+}
+function load(sc) { scenario = sc || DEFAULT; game = create(scenario); running = false; script = null; acc = 0; log = []; say('已载入开局。'); paint(); }
+function paint() {
+  var v = view(game);
+  $('s-tick').textContent = v.tick; $('s-helion').textContent = v.helion; $('s-field').textContent = v.field === null ? '∞' : v.field;
+  $('s-power').textContent = v.demand + ' / ' + v.supply + (v.lowPower ? '  缺电' : ''); $('s-power-box').className = 'stat' + (v.lowPower ? ' low' : '');
+  $('s-status').textContent = v.status === 'done' ? '已达成' : (running ? '运行中' : '暂停'); $('run').textContent = running ? '暂停' : '开始';
+  var b = $('banner'); b.className = v.status === 'done' ? 'show' : ''; b.textContent = v.status === 'done' ? '目标达成，用了 ' + v.doneTick + ' 刻。点"重开"再来一次。' : '';
+  $('goals').innerHTML = UNITS.filter(function (u) { return v.target[u] > 0; }).map(function (u) { return '<div class="goal' + (v.units[u] >= v.target[u] ? ' met' : '') + '"><span>' + UNIT[u].name + '</span><b>' + v.units[u] + ' / ' + v.target[u] + '</b></div>'; }).join('');
+  $('structures').innerHTML = v.structures.map(function (st) {
+    var d = STRUCT[st.type], body;
+    if (!st.built) body = '<div class="bar"><i style="width:' + (100 * st.progress / d.time) + '%"></i></div>';
+    else if (st.queue.length) body = '<div class="q"><div class="bar unit" style="width:110px"><i style="width:' + (100 * st.queue[0].progress / UNIT[st.queue[0].type].time) + '%"></i></div>' + st.queue.map(function (q, i) { return '<span class="chip' + (i ? '' : ' on') + '">' + UNIT[q.type].name + '</span>'; }).join('') + '</div>';
+    else body = '<span style="color:#5f6b87">' + (st.type === 'hq' || st.type === 'plant' || st.type === 'lab' ? '运转中' : '空闲') + '</span>';
+    return '<div class="row"><span class="id">#' + st.id + '</span><span>' + d.name + (st.built ? '' : '（施工）') + '</span>' + body + '</div>';
+  }).join('');
+  $('harvesters').innerHTML = v.harvesters.length ? v.harvesters.map(function (h) { return '<span class="hv ' + h.state + '">#' + h.id + '→' + h.home + ' ' + (h.state === 'out' ? '路上 ' + h.timer : (h.state === 'docked' ? '卸货 ' + h.timer : '排队')) + '</span>'; }).join('') : '<span style="color:#5f6b87">还没有采集车</span>';
+  $('log').textContent = log.join('\n');
+}
+function buttons(host, kind, table) {
+  Object.keys(table).forEach(function (k) {
+    if (k === 'hq') return;
+    var b = document.createElement('button');
+    b.dataset.command = kind + ':' + k;
+    b.innerHTML = table[k].name + '<small>' + table[k].cost + ' · ' + table[k].time + ' 刻</small>';
+    b.addEventListener('click', function () { issue({ type: kind, what: k }); });
+    host.appendChild(b);
+  });
+}
+buttons($('build-buttons'), 'build', STRUCT); buttons($('train-buttons'), 'train', UNIT);
+$('run').addEventListener('click', function () { if (game.status === 'playing') running = !running; paint(); });
+$('one').addEventListener('click', function () { running = false; advance(); paint(); });
+$('restart').addEventListener('click', function () { load(scenario); });
+$('default').addEventListener('click', function () { load(DEFAULT); });
+$('speed').addEventListener('input', function () { speed = +$('speed').value; $('speed-n').textContent = speed; });
+$('auto').addEventListener('click', function () {
+  say('自动指挥正在计算，最多约 7 秒……');
+  setTimeout(function () { var p = plan(scenario); load(scenario); script = p.slice(); running = true; say('自动指挥给出 ' + p.length + ' 条命令，正在演示。', 'good'); paint(); }, 30);
+});
+window.addEventListener('keydown', function (e) { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('run').click(); } });
+var last = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  var dt = last ? Math.min(0.25, (ms - last) / 1000) : 0; last = ms;
+  if (!running) { acc = 0; return; }
+  acc += dt * speed;
+  var n = 0;
+  while (acc >= 1 && running && n < 200) { acc -= 1; advance(); n++; }
+  if (n) paint();
+}
+window.__GAME_TEST__ = {
+  loadScenario: function (sc) { load(JSON.parse(JSON.stringify(sc || DEFAULT))); return view(game); },
+  reset: function () { load(scenario); return view(game); },
+  getState: function () { return view(game); },
+  command: function (c) { running = false; var why = issue(c, false); return { ok: why === null, reason: why, state: view(game) }; },
+  step: function (n) { running = false; n = n === undefined ? 1 : n | 0; for (var i = 0; i < n; i++) step(game); paint(); return view(game); },
+  plan: function (sc) { return plan(JSON.parse(JSON.stringify(sc || DEFAULT))); }
+};
+paint();
+requestAnimationFrame(frame);
+})();
+</script>
+</html>

@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>铁暮 · 触控板巡航</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f14; color: #dfe6f5;
+  font: 13px/1.45 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; overscroll-behavior: none; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+#hud { position: fixed; top: 0; right: 0; bottom: 0; width: 280px; box-sizing: border-box; padding: 14px 16px;
+  background: rgba(17, 22, 37, 0.92); border-left: 1px solid #2c3650; overflow-y: auto; }
+#hud h1 { margin: 0 0 2px; font-size: 16px; letter-spacing: 0.08em; color: #ffb347; }
+#hud h2 { margin: 16px 0 6px; font-size: 11px; letter-spacing: 0.14em; color: #8d99b3; font-weight: 600; }
+#hud p { margin: 4px 0; color: #8d99b3; }
+#status { font-size: 14px; color: #dfe6f5; }
+#status.won { color: #6ee7a8; }
+.row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid #1f2740; }
+.row b { font-weight: 500; }
+.row .done { color: #6ee7a8; }
+select { width: 100%; padding: 5px; background: #151b2c; color: #dfe6f5; border: 1px solid #3f4c6e; font: inherit; }
+kbd { padding: 0 4px; border: 1px solid #3f4c6e; border-radius: 3px; font: 11px ui-monospace, monospace; color: #dfe6f5; }
+#keys p { margin: 3px 0; }
+</style>
+<canvas id="view"></canvas>
+<aside id="hud">
+  <h1>铁暮 · 触控板巡航</h1>
+  <p>选中侦察车，右键下令，收集全部六座信标。</p>
+  <h2>状态</h2>
+  <div id="status"></div>
+  <h2>信标</h2>
+  <div id="beacons"></div>
+  <h2>滚动手势</h2>
+  <select id="scroll-mode" aria-label="滚动手势">
+    <option value="auto">自动识别</option>
+    <option value="pan">滚动即平移（触控板）</option>
+    <option value="zoom">滚动即缩放（鼠标滚轮）</option>
+  </select>
+  <h2>操作</h2>
+  <div id="keys">
+    <p><kbd>左键</kbd> 选择 · 拖动框选</p>
+    <p><kbd>右键</kbd> / 双指轻点：移动</p>
+    <p>滚轮：缩放 · 中键拖动：平移</p>
+    <p>双指滑动：平移 · 捏合：缩放</p>
+    <p><kbd>Alt</kbd>+滚动：旋转 · <kbd>Alt</kbd>+左键拖动：平移</p>
+    <p><kbd>Shift</kbd>+双指滑动：缩放</p>
+    <p><kbd>WASD</kbd>/方向键 平移 · <kbd>Q</kbd><kbd>E</kbd> 旋转 · <kbd>+</kbd><kbd>-</kbd> 缩放 · <kbd>R</kbd> 重开</p>
+  </div>
+</aside>
+<script>
+(function () {
+'use strict';
+var MAP_W = 400, MAP_H = 300, D_MIN = 20, D_MAX = 200;
+var PITCH = 50 * Math.PI / 180, FOV = 40 * Math.PI / 180;
+var SIN = Math.sin(PITCH), COS = Math.cos(PITCH);
+var SPEED = 12, COLLECT = 3;
+var canvas = document.getElementById('view'), g = canvas.getContext('2d'), hud = document.getElementById('hud');
+var modeSel = document.getElementById('scroll-mode');
+var cam, units, beacons, status, time, started, box = null, drag = null, press = null;
+var padUntil = -1e9, pinchAt = -1e9, gesture = { scale: 1, rot: 0, turning: false };
+var scrollMode = 'auto';
+try { var saved = localStorage.getItem('vesper-trackpad.scrollMode'); if (saved === 'pan' || saved === 'zoom' || saved === 'auto') scrollMode = saved; } catch (e) { }
+modeSel.value = scrollMode;
+
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function viewW() { return canvas.clientWidth || window.innerWidth; }
+function viewH() { return canvas.clientHeight || window.innerHeight; }
+function focal() { return (viewH() / 2) / Math.tan(FOV / 2); }
+function basis(c) {
+  var fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw);
+  return {
+    ex: c.tx - c.dist * COS * fx, ey: c.dist * SIN, ez: c.tz - c.dist * COS * fz,
+    vx: COS * fx, vy: -SIN, vz: COS * fz,
+    rx: Math.cos(c.yaw), rz: Math.sin(c.yaw),
+    ux: SIN * fx, uy: COS, uz: SIN * fz
+  };
+}
+function groundToScreen(x, z, c) {
+  var b = basis(c || cam), qx = x - b.ex, qy = -b.ey, qz = z - b.ez;
+  var xc = qx * b.rx + qz * b.rz, yc = qx * b.ux + qy * b.uy + qz * b.uz, zc = qx * b.vx + qy * b.vy + qz * b.vz;
+  if (zc <= 1e-6) return null;
+  var F = focal();
+  return { x: viewW() / 2 + F * xc / zc, y: viewH() / 2 - F * yc / zc, depth: zc };
+}
+function screenToGround(sx, sy, c) {
+  var b = basis(c || cam), F = focal(), a = (sx - viewW() / 2) / F, k = (viewH() / 2 - sy) / F;
+  var dx = b.vx + a * b.rx + k * b.ux, dy = b.vy + k * b.uy, dz = b.vz + a * b.rz + k * b.uz;
+  if (dy >= -1e-6) return null;
+  var t = -b.ey / dy;
+  return { x: b.ex + t * dx, z: b.ez + t * dz };
+}
+function clampTarget() { cam.tx = clamp(cam.tx, 0, MAP_W); cam.tz = clamp(cam.tz, 0, MAP_H); }
+function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return a; }
+function zoomAt(factor, sx, sy) {
+  var nd = clamp(cam.dist * factor, D_MIN, D_MAX);
+  if (nd === cam.dist) return;
+  var before = screenToGround(sx, sy);
+  cam.dist = nd;
+  var after = screenToGround(sx, sy);
+  if (before && after) { cam.tx += before.x - after.x; cam.tz += before.z - after.z; }
+  clampTarget();
+}
+function rotateAt(d, sx, sy) {
+  var before = screenToGround(sx, sy);
+  cam.yaw = wrap(cam.yaw + d);
+  var after = screenToGround(sx, sy);
+  if (before && after) { cam.tx += before.x - after.x; cam.tz += before.z - after.z; }
+  clampTarget();
+}
+function panBy(dx, dy) {
+  var p = screenToGround(viewW() / 2 + dx, viewH() / 2 + dy);
+  if (!p) return;
+  cam.tx = p.x; cam.tz = p.z;
+  clampTarget();
+}
+function reset() {
+  cam = { tx: 60, tz: 240, dist: 80, yaw: 0 };
+  units = [{ id: 'scout', x: 60, z: 240, selected: false, goal: null }];
+  beacons = [[60, 200], [150, 250], [240, 180], [330, 240], [350, 80], [120, 60]].map(function (p, i) {
+    return { id: 'B' + (i + 1), x: p[0], z: p[1], collected: false };
+  });
+  status = 'playing'; time = 0; started = false; box = null; drag = null; press = null;
+  padUntil = -1e9; pinchAt = -1e9;
+  paintHud();
+}
+function step(dt) {
+  dt = Math.max(0, +dt || 0);
+  var left = dt;
+  while (left > 1e-9) {
+    var h = Math.min(left, 1 / 60); left -= h;
+    if (status !== 'playing' || !started) break;
+    time += h;
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i];
+      if (!u.goal) continue;
+      var dx = u.goal.x - u.x, dz = u.goal.z - u.z, d = Math.hypot(dx, dz), m = SPEED * h;
+      if (d <= m) { u.x = u.goal.x; u.z = u.goal.z; u.goal = null; }
+      else { u.x += dx / d * m; u.z += dz / d * m; }
+      for (var j = 0; j < beacons.length; j++) {
+        var b = beacons[j];
+        if (!b.collected && Math.hypot(b.x - u.x, b.z - u.z) <= COLLECT) b.collected = true;
+      }
+    }
+    if (beacons.every(function (b) { return b.collected; })) status = 'won';
+  }
+  paintHud();
+}
+function getState() {
+  return {
+    status: status, time: time,
+    units: units.map(function (u) { return { id: u.id, x: u.x, z: u.z, selected: u.selected, goal: u.goal ? { x: u.goal.x, z: u.goal.z } : null }; }),
+    beacons: beacons.map(function (b) { return { id: b.id, x: b.x, z: b.z, collected: b.collected }; })
+  };
+}
+function paintHud() {
+  var n = beacons.filter(function (b) { return b.collected; }).length, st = document.getElementById('status');
+  st.textContent = status === 'won' ? '全部信标已收集 · 用时 ' + time.toFixed(1) + ' 秒 · 按 R 重开' : '已收集 ' + n + ' / ' + beacons.length + ' · ' + time.toFixed(1) + ' 秒';
+  st.className = status;
+  var el = document.getElementById('beacons'); el.textContent = '';
+  beacons.forEach(function (b) {
+    var r = document.createElement('div'); r.className = 'row';
+    r.innerHTML = '<b>' + b.id + '</b><span class="' + (b.collected ? 'done' : '') + '">' + (b.collected ? '已收集' : '待收集') + '</span>';
+    el.appendChild(r);
+  });
+}
+
+/* ---- wheel, pinch, gestures ---- */
+function fromTrackpad(e, t) {
+  if (scrollMode === 'pan') return true;
+  if (scrollMode === 'zoom') return false;
+  if (e.deltaMode !== 0) return false;
+  var notch = e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 100;
+  if (!notch || t < padUntil) { padUntil = t + 500; return true; }
+  return false;
+}
+function pinch(e, sx, sy, t) {
+  var dy = clamp(e.deltaY, -50, 50);
+  pinchAt = t; padUntil = t + 500;
+  if (dy) zoomAt(Math.exp(dy * 0.01), sx, sy);
+}
+function onWheel(e) {
+  e.preventDefault();
+  var t = performance.now(), r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (e.ctrlKey) { pinch(e, sx, sy, t); return; }
+  var pad = fromTrackpad(e, t), unit = e.deltaMode === 0 ? 1 : 40, dx = e.deltaX * unit, dy = e.deltaY * unit;
+  if (e.altKey) {
+    if (pad) rotateAt(clamp(dx, -150, 150) * 0.005, sx, sy);
+    else rotateAt(clamp(dy, -300, 300) * 0.002, sx, sy);
+    return;
+  }
+  if (pad && e.shiftKey) { zoomAt(Math.exp(clamp(dy || dx, -150, 150) * 0.003), sx, sy); return; }
+  if (pad) {
+    if (t - pinchAt < 200) return;
+    panBy(clamp(dx, -150, 150), clamp(dy, -150, 150));
+    return;
+  }
+  zoomAt(Math.exp(clamp(dy, -300, 300) * 0.0015), sx, sy);
+}
+canvas.addEventListener('wheel', onWheel, { passive: false });
+window.addEventListener('wheel', function (e) {
+  if (!e.ctrlKey || e.target === canvas) return;
+  e.preventDefault();
+  pinch(e, viewW() / 2, viewH() / 2, performance.now());
+}, { capture: true, passive: false });
+document.addEventListener('gesturestart', function (e) { e.preventDefault(); gesture.scale = e.scale || 1; gesture.rot = e.rotation || 0; gesture.turning = false; }, { passive: false });
+document.addEventListener('gesturechange', function (e) {
+  e.preventDefault();
+  var r = canvas.getBoundingClientRect();
+  var sx = typeof e.clientX === 'number' ? e.clientX - r.left : viewW() / 2, sy = typeof e.clientY === 'number' ? e.clientY - r.top : viewH() / 2;
+  var sc = e.scale || 1, rot = e.rotation || 0;
+  if (sc > 0 && gesture.scale > 0 && sc !== gesture.scale) zoomAt(gesture.scale / sc, sx, sy);
+  gesture.scale = sc;
+  if (!gesture.turning && Math.abs(rot) > 10) { gesture.turning = true; gesture.rot = rot; }
+  if (gesture.turning) { rotateAt(-(rot - gesture.rot) * Math.PI / 180, sx, sy); gesture.rot = rot; }
+  pinchAt = performance.now();
+}, { passive: false });
+document.addEventListener('gestureend', function (e) { e.preventDefault(); gesture.turning = false; }, { passive: false });
+
+/* ---- pointer: select, box, orders, grab-pan ---- */
+function local(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function unitAt(sx, sy) {
+  for (var i = 0; i < units.length; i++) { var p = groundToScreen(units[i].x, units[i].z); if (p && Math.hypot(p.x - sx, p.y - sy) <= 12) return units[i]; }
+  return null;
+}
+function order(sx, sy) {
+  var p = screenToGround(sx, sy);
+  if (!p || status !== 'playing') return;
+  p.x = clamp(p.x, 0, MAP_W); p.z = clamp(p.z, 0, MAP_H);
+  units.forEach(function (u) { if (u.selected) { u.goal = { x: p.x, z: p.z }; started = true; } });
+}
+canvas.addEventListener('pointerdown', function (e) {
+  var p = local(e);
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+  if (e.button === 1 || (e.button === 0 && e.altKey)) { drag = { button: e.button, ground: screenToGround(p.x, p.y) }; e.preventDefault(); return; }
+  if (e.button === 2) { order(p.x, p.y); return; }
+  if (e.button === 0) press = { x: p.x, y: p.y, boxing: false };
+});
+canvas.addEventListener('pointermove', function (e) {
+  var p = local(e);
+  if (drag && drag.ground) {
+    var now = screenToGround(p.x, p.y);
+    if (now) { cam.tx += drag.ground.x - now.x; cam.tz += drag.ground.z - now.z; clampTarget(); }
+    return;
+  }
+  if (press) {
+    if (!press.boxing && Math.abs(p.x - press.x) + Math.abs(p.y - press.y) > 5) press.boxing = true;
+    if (press.boxing) box = { x0: press.x, y0: press.y, x1: p.x, y1: p.y };
+  }
+});
+canvas.addEventListener('pointerup', function (e) {
+  var p = local(e);
+  if (drag && e.button === drag.button) { drag = null; return; }
+  if (e.button !== 0 || !press) return;
+  if (press.boxing) {
+    var x0 = Math.min(press.x, p.x), x1 = Math.max(press.x, p.x), y0 = Math.min(press.y, p.y), y1 = Math.max(press.y, p.y);
+    units.forEach(function (u) { var s = groundToScreen(u.x, u.z); u.selected = !!s && s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1; });
+  } else {
+    var hit = unitAt(p.x, p.y);
+    units.forEach(function (u) { u.selected = u === hit; });
+  }
+  press = null; box = null;
+});
+canvas.addEventListener('pointercancel', function () { drag = null; press = null; box = null; });
+canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+window.addEventListener('keydown', function (e) {
+  if (e.ctrlKey || e.metaKey || e.target === modeSel) return;
+  var k = e.key.length === 1 ? e.key.toLowerCase() : e.key, s = 60;
+  if (k === 'ArrowLeft' || k === 'a') panBy(-s, 0);
+  else if (k === 'ArrowRight' || k === 'd') panBy(s, 0);
+  else if (k === 'ArrowUp' || k === 'w') panBy(0, -s);
+  else if (k === 'ArrowDown' || k === 's') panBy(0, s);
+  else if (k === 'q') rotateAt(-Math.PI / 12, viewW() / 2, viewH() / 2);
+  else if (k === 'e') rotateAt(Math.PI / 12, viewW() / 2, viewH() / 2);
+  else if (k === '+' || k === '=') zoomAt(0.8, viewW() / 2, viewH() / 2);
+  else if (k === '-' || k === '_') zoomAt(1.25, viewW() / 2, viewH() / 2);
+  else if (k === 'r') reset();
+  else return;
+  e.preventDefault();
+});
+function setScrollMode(m) {
+  if (m !== 'auto' && m !== 'pan' && m !== 'zoom') return scrollMode;
+  scrollMode = m; modeSel.value = m; padUntil = -1e9;
+  try { localStorage.setItem('vesper-trackpad.scrollMode', m); } catch (e) { }
+  return scrollMode;
+}
+modeSel.addEventListener('change', function () { setScrollMode(modeSel.value); });
+
+/* ---- drawing ---- */
+var shown = null;
+function fit() {
+  var dpr = window.devicePixelRatio || 1, w = Math.round(viewW() * dpr), h = Math.round(viewH() * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function line(c, x0, z0, x1, z1) {
+  var n = 24, started = false;
+  g.beginPath();
+  for (var i = 0; i <= n; i++) {
+    var p = groundToScreen(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, c);
+    if (!p) { started = false; continue; }
+    if (started) g.lineTo(p.x, p.y); else { g.moveTo(p.x, p.y); started = true; }
+  }
+  g.stroke();
+}
+function disc(c, x, z, world, min, fill, ring) {
+  var p = groundToScreen(x, z, c);
+  if (!p) return;
+  var r = Math.max(min, focal() * world / p.depth);
+  g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
+  if (ring) { g.beginPath(); g.arc(p.x, p.y, r + 5, 0, Math.PI * 2); g.strokeStyle = ring; g.lineWidth = 2; g.stroke(); }
+}
+function draw() {
+  fit();
+  if (!shown) shown = { tx: cam.tx, tz: cam.tz, dist: cam.dist, yaw: cam.yaw };
+  var k = 0.35;
+  shown.tx += (cam.tx - shown.tx) * k; shown.tz += (cam.tz - shown.tz) * k; shown.dist += (cam.dist - shown.dist) * k;
+  shown.yaw = wrap(shown.yaw + wrap(cam.yaw - shown.yaw) * k);
+  if (Math.abs(cam.tx - shown.tx) + Math.abs(cam.tz - shown.tz) + Math.abs(cam.dist - shown.dist) < 1e-3 && Math.abs(wrap(cam.yaw - shown.yaw)) < 1e-4) shown = { tx: cam.tx, tz: cam.tz, dist: cam.dist, yaw: cam.yaw };
+  var c = shown, W = viewW(), H = viewH();
+  var sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#141a2e'); sky.addColorStop(1, '#0b0f14');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  var corners = [[0, 0], [MAP_W, 0], [MAP_W, MAP_H], [0, MAP_H]].map(function (q) { return groundToScreen(q[0], q[1], c); });
+  if (corners.every(Boolean)) {
+    g.beginPath(); corners.forEach(function (p, i) { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); }); g.closePath();
+    g.fillStyle = '#16302c'; g.fill();
+  }
+  g.lineWidth = 1; g.strokeStyle = 'rgba(79, 227, 255, 0.13)';
+  for (var x = 0; x <= MAP_W; x += 20) line(c, x, 0, x, MAP_H);
+  for (var z = 0; z <= MAP_H; z += 20) line(c, 0, z, MAP_W, z);
+  g.strokeStyle = 'rgba(255, 179, 71, 0.55)'; g.lineWidth = 2;
+  line(c, 0, 0, MAP_W, 0); line(c, MAP_W, 0, MAP_W, MAP_H); line(c, MAP_W, MAP_H, 0, MAP_H); line(c, 0, MAP_H, 0, 0);
+  units.forEach(function (u) {
+    if (!u.goal) return;
+    g.strokeStyle = 'rgba(79, 227, 255, 0.5)'; g.lineWidth = 1.5; g.setLineDash([6, 5]); line(c, u.x, u.z, u.goal.x, u.goal.z); g.setLineDash([]);
+  });
+  beacons.forEach(function (b) { disc(c, b.x, b.z, 1.6, 7, b.collected ? '#3f4c6e' : '#ffb347', null); });
+  units.forEach(function (u) { disc(c, u.x, u.z, 1.4, 7, '#4fe3ff', u.selected ? '#ffffff' : null); });
+  if (box) {
+    g.strokeStyle = '#6ee7a8'; g.lineWidth = 1; g.fillStyle = 'rgba(110, 231, 168, 0.12)';
+    g.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0); g.strokeRect(box.x0 + 0.5, box.y0 + 0.5, box.x1 - box.x0, box.y1 - box.y0);
+  }
+}
+var last = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  var dt = last ? Math.min(0.1, (ms - last) / 1000) : 0; last = ms;
+  if (!window.__GAME_TEST__.manual) step(dt);
+  draw();
+}
+reset();
+window.__GAME_TEST__ = {
+  manual: false,
+  reset: function () { reset(); shown = null; return getState(); },
+  getState: getState,
+  step: function (seconds) { window.__GAME_TEST__.manual = true; step(seconds); return getState(); },
+  getCamera: function () { return { tx: cam.tx, tz: cam.tz, dist: cam.dist, yaw: cam.yaw }; },
+  setCamera: function (c) {
+    if (c && isFinite(c.tx)) cam.tx = +c.tx;
+    if (c && isFinite(c.tz)) cam.tz = +c.tz;
+    if (c && isFinite(c.dist)) cam.dist = clamp(+c.dist, D_MIN, D_MAX);
+    if (c && isFinite(c.yaw)) cam.yaw = wrap(+c.yaw);
+    clampTarget(); padUntil = -1e9; pinchAt = -1e9; shown = null;
+    return window.__GAME_TEST__.getCamera();
+  },
+  screenToGround: function (x, y) { var p = screenToGround(x, y); return p ? [p.x, p.z] : null; },
+  groundToScreen: function (x, z) { var p = groundToScreen(x, z); return p ? [p.x, p.y] : null; },
+  getScrollMode: function () { return scrollMode; },
+  setScrollMode: setScrollMode
+};
+requestAnimationFrame(frame);
+})();
+</script>
+<!-- real-device check panel: everything above is game/index.html unchanged -->
+<script>
+/* Real-device check panel for the 铁暮 · 触控板巡航 author prototype.
+ * It only counts events the browser marks as trusted (isTrusted), so synthetic events cannot pass it.
+ * It reads the camera through window.__GAME_TEST__.getCamera / setCamera and never calls step(). */
+(function () {
+  'use strict';
+  var T = window.__GAME_TEST__, SECONDS = 5;
+  var STEPS = [
+    { id: 'scroll-pan', title: '双指滑动', how: '光标放在战场上，双指向各个方向滑动。', expect: '镜头平移，不缩放', want: 'pan' },
+    { id: 'pinch-out', title: '双指张开', how: '光标放在战场上，双指张开（放大手势）。', expect: '镜头拉近；网页本身不被放大', want: 'in' },
+    { id: 'pinch-in', title: '双指捏合', how: '光标放在战场上，双指捏拢（缩小手势）。', expect: '镜头拉远；网页本身不被缩小', want: 'out' },
+    { id: 'pinch-hud', title: '在侧栏上捏合', how: '光标放在右侧栏的文字上，双指张开再捏拢。', expect: '网页不缩放（镜头可以不动）', want: 'page' },
+    { id: 'alt-rotate', title: 'Alt/Option 加双指滑动', how: '按住 Alt（Mac 上是 Option），双指左右滑动。', expect: '镜头旋转', want: 'yaw' },
+    { id: 'gesture-rotate', title: '双指旋转（仅 Safari）', how: '光标放在战场上，两指像拧瓶盖一样旋转。', expect: '镜头旋转', want: 'yaw', safari: true }
+  ];
+  var hasGesture = typeof window.GestureEvent !== 'undefined' || 'ongesturestart' in window;
+  var base = T.getCamera(), results = {}, rec = null;
+
+  function pageScale() { return window.visualViewport ? window.visualViewport.scale : 1; }
+  function onWheel(e) {
+    if (!rec || !e.isTrusted) return;
+    var r = rec.raw; r.wheel += 1;
+    if (e.ctrlKey) r.wheelCtrl += 1; if (e.altKey) r.wheelAlt += 1; if (e.shiftKey) r.wheelShift += 1;
+    r.deltaModes[e.deltaMode] = (r.deltaModes[e.deltaMode] || 0) + 1;
+    r.maxAbsDeltaX = Math.max(r.maxAbsDeltaX, Math.abs(e.deltaX)); r.maxAbsDeltaY = Math.max(r.maxAbsDeltaY, Math.abs(e.deltaY));
+    if (e.deltaX !== Math.round(e.deltaX) || e.deltaY !== Math.round(e.deltaY)) r.fractional += 1;
+    if (e.deltaX !== 0) r.withDeltaX += 1;
+  }
+  function onGesture(e) {
+    if (!rec || !e.isTrusted) return;
+    var r = rec.raw; r.gesture += 1;
+    if (typeof e.scale === 'number') { r.gestureScaleMin = Math.min(r.gestureScaleMin, e.scale); r.gestureScaleMax = Math.max(r.gestureScaleMax, e.scale); }
+    if (typeof e.rotation === 'number') r.gestureRotationMaxAbs = Math.max(r.gestureRotationMaxAbs, Math.abs(e.rotation));
+  }
+  window.addEventListener('wheel', onWheel, { capture: true, passive: true });
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) { window.addEventListener(n, onGesture, true); });
+
+  function yawDiff(a, b) { var d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
+  function judge(st, r) {
+    var c = r.camera, moved = Math.abs(c.after.tx - c.before.tx) + Math.abs(c.after.tz - c.before.tz), dd = c.after.dist - c.before.dist,
+      dy = Math.abs(yawDiff(c.after.yaw, c.before.yaw)), real = r.raw.wheel + r.raw.gesture > 0, pageOk = Math.abs(r.pageScaleAfter - r.pageScaleBefore) < 0.001;
+    if (st.safari && !hasGesture) return 'not-applicable';
+    if (!real) return 'no-input';
+    if (st.want === 'pan') return moved > 1 && Math.abs(dd) < 0.5 ? 'pass' : 'fail';
+    if (st.want === 'in') return dd < -1 && pageOk ? 'pass' : 'fail';
+    if (st.want === 'out') return dd > 1 && pageOk ? 'pass' : 'fail';
+    if (st.want === 'page') return pageOk ? 'pass' : 'fail';
+    return dy > 0.02 ? 'pass' : 'fail';
+  }
+  function start(st) {
+    if (rec) return;
+    T.setCamera(st.want === 'out' ? { tx: base.tx, tz: base.tz, dist: base.dist * 0.6, yaw: base.yaw } : base);
+    rec = { step: st, raw: { wheel: 0, wheelCtrl: 0, wheelAlt: 0, wheelShift: 0, withDeltaX: 0, fractional: 0, deltaModes: {}, maxAbsDeltaX: 0, maxAbsDeltaY: 0, gesture: 0, gestureScaleMin: 1, gestureScaleMax: 1, gestureRotationMaxAbs: 0 },
+      camera: { before: T.getCamera() }, pageScaleBefore: pageScale(), left: SECONDS };
+    draw();
+    var t = setInterval(function () {
+      rec.left -= 1;
+      if (rec.left > 0) { draw(); return; }
+      clearInterval(t);
+      setTimeout(function () {            // let the camera settle before reading it
+        var r = rec; rec = null;
+        r.camera.after = T.getCamera(); r.pageScaleAfter = pageScale();
+        var prev = results[st.id] || {};
+        results[st.id] = { id: st.id, title: st.title, expected: st.expect, seconds: SECONDS, trusted_events: r.raw, camera: r.camera,
+          page_scale: { before: r.pageScaleBefore, after: r.pageScaleAfter }, auto: judge(st, r), felt: prev.felt || null, note: prev.note || '' };
+        draw();
+      }, 600);
+    }, 1000);
+  }
+
+  var css = document.createElement('style');
+  css.textContent = '#rdc{position:fixed;left:8px;bottom:8px;width:372px;max-height:92vh;overflow:auto;z-index:99999;background:rgba(14,18,24,.96);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;border:1px solid #3a4756;border-radius:6px;padding:10px 12px}' +
+    '#rdc h1{font-size:13px;margin:0 0 6px}#rdc .st{border-top:1px solid #2a3440;padding:6px 0}#rdc b.pass{color:#6fd08c}#rdc b.fail{color:#ff7a6b}#rdc b.na,#rdc b.no-input,#rdc b.not-applicable{color:#c9b458}' +
+    '#rdc button{font:inherit;background:#26384a;color:#fff;border:1px solid #4a6079;border-radius:4px;padding:2px 8px;cursor:pointer}#rdc button:disabled{opacity:.4}#rdc input[type=text]{width:100%;box-sizing:border-box;background:#0c1116;color:#dfe6ee;border:1px solid #3a4756;border-radius:3px;padding:2px 4px;font:inherit}#rdc small{color:#93a1b0}#rdc label{margin-right:8px}';
+  document.head.appendChild(css);
+  var el = document.createElement('div'); el.id = 'rdc'; document.body.appendChild(el);
+  var meta = { device: '', input: '', tester: '' };
+  el.addEventListener('wheel', function (e) { e.stopPropagation(); }, { passive: true });   // scrolling the panel itself is not a camera gesture
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function draw() {
+    var h = '<h1>触控板真机检查</h1><small>只统计浏览器标记为真实输入的事件。每一步点"开始"后有 ' + SECONDS + ' 秒做手势。</small>' +
+      '<p>设备型号 <input type="text" data-m="device" placeholder="例如 MacBook Pro 14 2023 / macOS 15.1" value="' + esc(meta.device) + '"></p>' +
+      '<p>输入设备 <input type="text" data-m="input" placeholder="内置触控板 / Magic Trackpad / 鼠标型号" value="' + esc(meta.input) + '"></p>';
+    STEPS.forEach(function (st, i) {
+      var r = results[st.id], on = rec && rec.step === st, na = st.safari && !hasGesture;
+      h += '<div class="st"><b>' + (i + 1) + '. ' + st.title + '</b> <button data-go="' + st.id + '"' + (rec || na ? ' disabled' : '') + '>' + (on ? '录制中 ' + rec.left + ' 秒' : (r ? '重做' : '开始')) + '</button><br><small>' + st.how + ' 预期：' + st.expect + '。</small>';
+      if (na) h += '<br><b class="na">不适用</b> <small>这个浏览器不产生手势事件（仅 Safari 有）。</small>';
+      else if (r) {
+        var e = r.trusted_events, c = r.camera;
+        h += '<br>自动判定 <b class="' + r.auto + '">' + ({ pass: '通过', fail: '不符合预期', 'no-input': '没有收到真实输入' }[r.auto] || r.auto) + '</b> <small>wheel ' + e.wheel + '（ctrl ' + e.wheelCtrl + '，alt ' + e.wheelAlt + '），gesture ' + e.gesture +
+          '；位移 ' + (Math.abs(c.after.tx - c.before.tx) + Math.abs(c.after.tz - c.before.tz)).toFixed(1) + '，距离 ' + c.before.dist.toFixed(1) + '→' + c.after.dist.toFixed(1) + '，转角 ' + (yawDiff(c.after.yaw, c.before.yaw) * 180 / Math.PI).toFixed(1) + '°，网页缩放 ' + r.page_scale.after.toFixed(2) + '</small>' +
+          '<br>手感 ' + ['顺手', '能用但别扭', '不对'].map(function (f) { return '<label><input type="radio" name="f-' + st.id + '" data-felt="' + st.id + '" value="' + f + '"' + (r.felt === f ? ' checked' : '') + '>' + f + '</label>'; }).join('') +
+          '<input type="text" data-note="' + st.id + '" placeholder="备注（方向、速度、卡顿…）" value="' + esc(r.note) + '">';
+      }
+      h += '</div>';
+    });
+    h += '<div class="st"><button data-export="1">导出结果 JSON</button> <small>把下载的文件发回即可。</small></div>';
+    el.innerHTML = h;
+  }
+  el.addEventListener('click', function (e) {
+    var t = e.target, id = t.getAttribute && t.getAttribute('data-go');
+    if (id) STEPS.forEach(function (st) { if (st.id === id) start(st); });
+    if (t.getAttribute && t.getAttribute('data-export')) exportJson();
+  });
+  el.addEventListener('change', function (e) {
+    var t = e.target; if (!t.getAttribute) return;
+    if (t.getAttribute('data-m')) meta[t.getAttribute('data-m')] = t.value;
+    if (t.getAttribute('data-felt') && results[t.getAttribute('data-felt')]) results[t.getAttribute('data-felt')].felt = t.value;
+    if (t.getAttribute('data-note') && results[t.getAttribute('data-note')]) results[t.getAttribute('data-note')].note = t.value;
+  });
+  function report() {
+    return { kind: 'real-device-check', case_id: 'vesper-trackpad', task_version: '0.1', prototype_revision: 'v1', date: new Date().toISOString(),
+      device_reported: meta.device, input_device_reported: meta.input, user_agent: navigator.userAgent, platform: navigator.platform,
+      device_pixel_ratio: window.devicePixelRatio, window: { width: window.innerWidth, height: window.innerHeight }, page_url: location.protocol === 'file:' ? 'file' : location.href,
+      gesture_events_supported: hasGesture, only_trusted_events_counted: true,
+      steps: STEPS.map(function (st) { return results[st.id] || { id: st.id, title: st.title, auto: st.safari && !hasGesture ? 'not-applicable' : 'not-run' }; }) };
+  }
+  function exportJson() {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(report(), null, 2) + '\n'], { type: 'application/json' }));
+    a.download = 'vesper-trackpad-real-device-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  window.__REAL_DEVICE_CHECK__ = { report: report, start: function (id) { STEPS.forEach(function (st) { if (st.id === id) start(st); }); } };
+  draw();
+})();
+</script>
+</html>
