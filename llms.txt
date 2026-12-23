@@ -1,0 +1,27 @@
+# Minglai Yang
+
+> Minglai Yang is a Research Scientist at Scale AI (Agents team) working on LLM agents and RL environments. Research on trustworthy LLMs, interpretability, and reasoning. Homepage: https://ymingl.com/
+
+## Pages
+
+- [About](https://ymingl.com/): bio, news, selected publications
+- [Publications](https://ymingl.com/publications/): full publication list with abstracts and BibTeX
+- [Google Scholar](https://scholar.google.com/citations?user=EV2fwFUAAAAJ)
+- [GitHub](https://github.com/yminglai)
+
+## Publications
+
+- [Enterprise Atlas: Agentic Co. Would You Hire This Agent?](https://ymingl.com/agentic-co/) (Scale Labs, Dec 2026). Kelvin Luu†, Tu Trinh†, Minglai Yang†, et al. († co-first authors with equal contribution.) An enterprise agent benchmark built from five years of a real company's records. [PDF](https://ymingl.com/agentic-co/enterprise-atlas-agentic-co.pdf) · [Project website](https://labs.scale.com/agentco) · [Blog](https://labs.scale.com/blog/agentic-co)
+- [TaxoSAE: Rethinking Sparse Autoencoders through Taxonomic Logic](https://arxiv.org/abs/2610.31894) (EMNLP 2026, Main Conference). Xinyu Guo, Minglai Yang, Clayton T. Morrison, Eduardo Blanco, Mihai Surdeanu.
+- [From Copying to Composition: How Language Models Develop In-Context Learning](https://arxiv.org/abs/2610.19113) (Scale AI, 2026). Minglai Yang (first author), Xinyu Guo, Renxiong Wang, Sunjie Hou, Daniel Yue Zhang, Yunzhong He.
+- [Rubric Dropout: A Simple Way to Mitigate Reward Hacking in Rubric-as-Reward RL](https://arxiv.org/abs/2608.11669) (Scale Labs, 2026). Minglai Yang (first author), Xinyu Guo, Utkarsh Tyagi, Mian Zhang, Razvan Dumitru, Sunjie Hou, Yunzhong He, Daniel Yue Zhang, Ying Liu.
+- [AlignSAE: Concept-Aligned Sparse Autoencoders](https://arxiv.org/abs/2512.02004) (TMLR, 2026). Minglai Yang (first author), Xinyu Guo, Zhengliang Shi, Jinhe Bi, Steven Bethard, Mihai Surdeanu, Liangming Pan.
+- [Dr. DocBench: A Comprehensive Benchmark for Expert-Level and Difficult Document Parsing](https://arxiv.org/abs/2606.01393) (arXiv, 2026). Minglai Yang (first author), Xinyan Velocity Yu, et al.
+- [How Is LLM Reasoning Distracted by Irrelevant Context? An Analysis Using a Controlled Benchmark](https://arxiv.org/abs/2505.18761) (EMNLP 2025, Main Conference, Oral). Minglai Yang (first author), Ethan Huang, Liang Zhang, Mihai Surdeanu, William Wang, Liangming Pan.
+- [CopySpec: Accelerating LLMs with Speculative Copy-and-Paste Without Compromising Quality](https://arxiv.org/abs/2502.08923) (EMNLP 2025). Razvan-Gabriel Dumitru, Minglai Yang, Vikas Yadav, Mihai Surdeanu.
+- [EchoRL: Reinforcement Learning via Rollout Echoing](https://arxiv.org/abs/2605.31228) (ICML 2026). Jinhe Bi, Aniri, Minglai Yang, et al.
+- [The Answer Lies Within: Self-Derived Rewards Enable Explainable Relation Extraction](https://arxiv.org/abs/2510.06198) (arXiv). Xinyu Guo, Zhengliang Shi, Minglai Yang, Mihai Surdeanu.
+- [Improving the Data-efficiency of Reinforcement Learning by Warm-starting with LLM](https://arxiv.org/abs/2505.10861) (ICML 2025 Workshop). Thang Duong, Minglai Yang, Chicheng Zhang.
+- [Word2VecGD: Neural Graph Drawing with Cosine-Stress Optimization](https://arxiv.org/abs/2509.17333) (arXiv, 2025). Minglai Yang, Reyan Ahmed.
+
+Co-authored work also includes Evidence-First Agentic Verification (arXiv 2610.17724), RSI-Forge (arXiv 2610.09426), READY or Not (arXiv 2609.02095), CyberArena (arXiv 2610.19005), Opening the Black Box (arXiv 2601.14270), VEFX-Bench (arXiv 2604.16272), Justified or Just Convincing? (arXiv 2604.04418), Triaging Threats to Specialized Guardrails (arXiv 2605.30693), and Knowledge Index of Noah's Ark (arXiv 2606.05104). See the full list at https://ymingl.com/publications/.

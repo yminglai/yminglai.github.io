@@ -2,3 +2,6 @@ User-agent: *
 Disallow:
 
 Sitemap: https://ymingl.com/sitemap.xml
+
+# Agent-readable site index
+# https://ymingl.com/llms.txt
