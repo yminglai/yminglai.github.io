@@ -11,6 +11,7 @@
 
 ## Publications
 
+- [Do LLMs Have Research Taste? An Analysis Using BoLeBench](https://ymingl.com/publications/bolebench/) (arXiv, Dec 2026). Minglai Yang et al. BoLeBench (伯乐) tests whether a model can predict which of two machine learning research attempts scored higher when the outcomes are hidden. The benchmark includes 4,059 pairs from four corpora. [Markdown paper summary](https://ymingl.com/publications/bolebench/paper.md) · [arXiv 2612.35887](https://arxiv.org/abs/2612.35887)
 - [Enterprise Atlas: Agentic Co. Would You Hire This Agent?](https://ymingl.com/agentic-co/) (Scale Labs, Dec 2026). Kelvin Luu†, Tu Trinh†, Minglai Yang†, et al. († co-first authors with equal contribution.) An enterprise agent benchmark built from five years of a real company's records. [PDF](https://ymingl.com/agentic-co/enterprise-atlas-agentic-co.pdf) · [Project website](https://labs.scale.com/agentco) · [Blog](https://labs.scale.com/blog/agentic-co)
 - [TaxoSAE: Rethinking Sparse Autoencoders through Taxonomic Logic](https://arxiv.org/abs/2610.31894) (arXiv, 2026). Xinyu Guo, Minglai Yang, Clayton T. Morrison, Eduardo Blanco, Mihai Surdeanu.
 - [From Copying to Composition: How Language Models Develop In-Context Learning](https://arxiv.org/abs/2610.19113) (Scale AI, 2026). Minglai Yang (first author), Xinyu Guo, Renxiong Wang, Sunjie Hou, Daniel Yue Zhang, Yunzhong He.
