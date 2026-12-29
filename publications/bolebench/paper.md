@@ -4,6 +4,8 @@ Minglai Yang, Rethvick Sriram Yugendra Babu, Haris Riaz, Kelvin Luu, Renxiong Wa
 
 Preprint submitted December 21, 2026. [arXiv:2612.35887v1](https://arxiv.org/abs/2612.35887v1) · [Full text](https://arxiv.org/html/2612.35887v1) · [PDF](https://arxiv.org/pdf/2612.35887v1) · [DOI 10.48550/arXiv.2612.35887](https://doi.org/10.48550/arXiv.2612.35887)
 
+Project page: [ymingl.com/bolebench](https://ymingl.com/bolebench/) · Data and judge predictions: [github.com/yminglai/bolebench](https://github.com/yminglai/bolebench)
+
 ## How does BoLeBench measure an LLM’s research taste?
 
 BoLeBench (BóLèBench, also written BoleBench) tests how well a large language model can choose which machine learning experiment to run. A judge reads two descriptions of attempts at the same task, starting from a shared baseline with matched compute budgets. It predicts which scored higher while the outcomes are hidden. Scores from the actual runs supply the answer key. On AI4AI, the benchmark also tests whether a judge can reject an attempt that falls below baseline, weigh a risky change against a safer one, interpret early experimental evidence, or recognize when a bolder approach will lose. [Section 3, benchmark design](https://arxiv.org/html/2612.35887v1#S3)
