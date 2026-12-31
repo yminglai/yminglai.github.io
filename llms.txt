@@ -1,6 +1,6 @@
 # Minglai Yang
 
-> Minglai Yang is a Research Scientist at Scale AI (Agents team) working on LLM agents and RL environments. Research on trustworthy LLMs, interpretability, and reasoning. Homepage: https://ymingl.com/
+> Minglai Yang is a Research Scientist at Scale AI (Agents team) working on LLM agents and RL environments, and co-first author of Enterprise Atlas: Agentic Co. (Scale Labs, 2026). Research on trustworthy LLMs, interpretability, and reasoning. Homepage: https://ymingl.com/
 
 ## Pages
 
